@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>ShowFreeSpace</string>
+	<key>CFBundleExecutable</key>
+	<string>ShowFreeSpace</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.ShowFreeSpace</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>ShowFreeSpace</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.2.15</string>
+	<key>CFBundleVersion</key>
+	<string>21</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Чтобы по вашему запросу находить крупные файлы на рабочем столе.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Чтобы по вашему запросу находить крупные файлы в папке «Документы».</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Чтобы по вашему запросу находить крупные файлы в загрузках.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Чтобы показывать подключённые накопители, безопасно извлекать их и искать крупные локальные файлы по вашему запросу.</string>
+	<key>ShowFreeSpaceGitHubRepository</key>
+	<string>RandomDVQ/ShowFreeSpace</string>
+</dict>
+</plist>

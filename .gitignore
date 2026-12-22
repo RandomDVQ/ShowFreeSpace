@@ -1,0 +1,9 @@
+.build/
+Release/
+.DS_Store
+ShowFreeSpaceTest-*/
+Resources/ShowFreeSpaceLocalSigning.cer
+*.p12
+*.pfx
+*.dmg
+*.zip
