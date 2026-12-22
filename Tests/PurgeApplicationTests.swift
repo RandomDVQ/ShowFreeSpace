@@ -15,7 +15,7 @@ struct PurgeApplicationTests {
         if let installed = PurgeApplication.installedURL() {
             precondition(PurgeApplication.validatedURL(installed) != nil)
             PurgeApplication.updateMenuItem(entry, installed: installed)
-            precondition(entry.isEnabled && entry.toolTip == nil)
+            precondition(entry.isEnabled && entry.toolTip == "Открыть Purge для очистки диска.")
             print("OK: Purge installed at \(installed.path); menu enabled")
         } else {
             print("OK: Purge absent; menu disabled")

@@ -12,11 +12,11 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     private let menu = NSMenu()
     private static let showUnitsKey = "showCapacityUnits"
     private var showUnits: Bool { UserDefaults.standard.bool(forKey: Self.showUnitsKey) }
-    private lazy var refreshItem = action("Обновить", #selector(refreshNow))
-    private lazy var unitsItem = action("Показывать размерность", #selector(toggleUnits))
-    private lazy var updateItem = action("Проверить обновления", #selector(checkForUpdates))
+    private lazy var refreshItem = action("Обновить", #selector(refreshNow), tip: "Обновить данные о доступном месте на диске и оперативной памяти.")
+    private lazy var unitsItem = action("Показывать размерность", #selector(toggleUnits), tip: "Показывать обозначение «ГБ» рядом с обоими показателями.")
+    private lazy var updateItem = action("Проверить обновления", #selector(checkForUpdates), tip: "Проверить наличие новой версии на GitHub и предложить её скачать.")
     private var checkingUpdates = false
-    private lazy var purgeItem = action("Запустить Purge", #selector(openPurge))
+    private lazy var purgeItem = action("Запустить Purge", #selector(openPurge), tip: "Открыть Purge для очистки диска.")
     private var displayedDiskPressure: DiskPressure?
     private var lastReading: StatusReading?
     private var lastPressure: MemoryPressure?
@@ -51,27 +51,7 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             button.imagePosition = .imageLeft
             button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         }
-        menu.delegate = self
-        menu.autoenablesItems = false
-        UserDefaults.standard.register(defaults: [Self.showUnitsKey: false])
-        menu.addItem(refreshItem)
-        menu.addItem(action("Крупные файлы…", #selector(showLargeFiles)))
-        let displayOff = action("Выключить монитор (работа продолжается)", #selector(turnOffDisplay))
-        displayOff.toolTip = "Погасить экран, оставив Mac активным. Клавиша или движение мыши включает экран."
-        menu.addItem(displayOff)
-        menu.addItem(.separator())
-        menu.addItem(purgeItem)
-        updatePurgeMenu()
-        menu.addItem(action("Перезапустить Мониторинг системы", #selector(restartActivityMonitor)))
-        menu.addItem(.separator())
-        // Preferences: standard UserDefaults for presentation, SMAppService for login.
-        menu.addItem(unitsItem)
-        login.action = #selector(toggleLogin)
-        login.target = self
-        menu.addItem(login)
-        menu.addItem(updateItem)
-        menu.addItem(.separator())
-        menu.addItem(action("Закрыть (\(UpdateChecker.currentVersion))", #selector(quit), key: "q"))
+        configureMenu()
         item.menu = menu
         UNUserNotificationCenter.current().delegate = self
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
@@ -119,15 +99,55 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         if CommandLine.arguments.contains("--restart-activity-monitor") { restartActivityMonitor() }
     }
 
+    private func configureMenu() {
+        menu.delegate = self
+        menu.autoenablesItems = false
+        UserDefaults.standard.register(defaults: [Self.showUnitsKey: false])
+        menu.addItem(refreshItem)
+        menu.addItem(action("Крупные файлы…", #selector(showLargeFiles), tip: "Найти крупные локальные файлы и посмотреть, что занимает место на диске."))
+        let displayOff = action("Выключить монитор (работа продолжается)", #selector(turnOffDisplay),
+                                tip: "Погасить экран, оставив Mac активным. Клавиша или движение мыши включает экран.")
+        menu.addItem(displayOff)
+        menu.addItem(.separator())
+        menu.addItem(purgeItem)
+        updatePurgeMenu()
+        menu.addItem(action("Перезапустить Мониторинг системы", #selector(restartActivityMonitor), tip: "Закрыть текущий экземпляр Мониторинга системы, запустить новый и показать его окно."))
+        menu.addItem(.separator())
+        // Preferences: standard UserDefaults for presentation, SMAppService for login.
+        menu.addItem(unitsItem)
+        login.action = #selector(toggleLogin)
+        login.target = self
+        menu.addItem(login)
+        menu.addItem(updateItem)
+        menu.addItem(.separator())
+        menu.addItem(action("Закрыть (\(UpdateChecker.currentVersion))", #selector(quit), key: "q", tip: "Закрыть программу (версия \(UpdateChecker.currentVersion))"))
+        updateLoginMenu()
+    }
+
+    // Read-only diagnostic of the actual AppKit menu, without invoking any actions.
+    func printMenuTooltips() -> Bool {
+        configureMenu()
+        if let disks = try? ExternalDisks.connected() {
+            externalState.update(disks)
+            rebuildExternalMenu()
+        }
+        let entries = menu.items.filter { !$0.isSeparatorItem }
+        for entry in entries {
+            print("\(entry.title)\t\(entry.toolTip ?? "")")
+        }
+        return entries.count >= 9 && entries.allSatisfy { !($0.toolTip ?? "").isEmpty }
+    }
+
     private func audit(_ message: String) {
         guard CommandLine.arguments.contains("--diagnostics") else { return }
         print("\(Date().timeIntervalSince1970) \(message)")
         fflush(stdout)
     }
 
-    private func action(_ title: String, _ selector: Selector, key: String = "") -> NSMenuItem {
+    private func action(_ title: String, _ selector: Selector, key: String = "", tip: String) -> NSMenuItem {
         let result = NSMenuItem(title: title, action: selector, keyEquivalent: key)
         result.target = self
+        result.toolTip = tip
         return result
     }
 
@@ -257,10 +277,9 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         var index = menu.index(of: unitsItem)
         guard index >= 0 else { return }
         for disk in rows {
-            let entry = action(externalState.title(for: disk), #selector(ejectExternalDisk(_:)))
+            let entry = action(externalState.title(for: disk), #selector(ejectExternalDisk(_:)), tip: externalState.toolTip(for: disk))
             entry.representedObject = disk
             entry.isEnabled = externalState.ejecting[disk.registryID] == nil
-            entry.toolTip = entry.isEnabled ? "Безопасно извлечь весь накопитель \(disk.identifier)" : "Выполняется безопасное извлечение…"
             menu.insertItem(entry, at: index)
             index += 1
             externalMenuItems.append(entry)
@@ -390,11 +409,11 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         login.state = status == .enabled ? .on : .off
         let message: String?
         switch status {
-        case .enabled: message = nil
-        case .notRegistered: message = loginError
+        case .enabled: message = "Отключить автоматический запуск ShowFreeSpace при входе в macOS."
+        case .notRegistered: message = loginError ?? "Автоматически запускать ShowFreeSpace при входе в macOS."
         case .requiresApproval:
             login.title = "Разрешить автозапуск в настройках…"
-            message = "macOS ожидает разрешения"
+            message = "Открыть системные настройки, чтобы разрешить автоматический запуск ShowFreeSpace."
         case .notFound: message = loginError ?? "macOS не нашла приложение для автозапуска"
         @unknown default:
             login.isEnabled = false
@@ -425,11 +444,13 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         checkingUpdates = true
         updateItem.title = "Проверка обновлений…"
         updateItem.isEnabled = false
+        updateItem.toolTip = "Проверяется наличие новой версии на GitHub…"
         Task { @MainActor in
             defer {
                 checkingUpdates = false
                 updateItem.title = "Проверить обновления"
                 updateItem.isEnabled = true
+                updateItem.toolTip = "Проверить наличие новой версии на GitHub и предложить её скачать."
             }
             do {
                 if let update = try await UpdateChecker.latest(repository: repo, current: UpdateChecker.currentVersion) {
@@ -473,6 +494,13 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 @main
 struct Main {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--print-menu-tooltips") {
+            _ = NSApplication.shared
+            let delegate = ShowFreeSpace()
+            let result = delegate.printMenuTooltips()
+            withExtendedLifetime(delegate) {}
+            exit(result ? 0 : 1)
+        }
         if CommandLine.arguments.contains("--purge-status") {
             if let url = PurgeApplication.installedURL() { print("enabled: \(url.path)") }
             else { print("disabled: Purge не установлен") }

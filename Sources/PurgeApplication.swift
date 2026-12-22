@@ -25,6 +25,6 @@ enum PurgeApplication {
 
     @MainActor static func updateMenuItem(_ item: NSMenuItem, installed: URL?) {
         item.isEnabled = installed != nil
-        item.toolTip = installed == nil ? "Purge не установлен" : nil
+        item.toolTip = installed == nil ? "Purge не установлен" : "Открыть Purge для очистки диска."
     }
 }

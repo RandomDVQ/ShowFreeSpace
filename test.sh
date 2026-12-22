@@ -15,6 +15,7 @@ if (( DELTA < 0 )); then DELTA=$(( -DELTA )); fi
 (( DELTA <= 128 * 1024 * 1024 ))
 printf 'OK: округление и формат ГБ; приложение — %s Б, эталон — %s Б\n' "$BYTES" "$REFERENCE"
 "$BIN" --print-display
+"$BIN" --print-menu-tooltips
 
 /usr/bin/xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -D SCANNER_TESTS Sources/FileKind.swift Sources/LargeFileScanner.swift Tests/LargeFileTests.swift -o .build/RunLargeFileTests
 .build/RunLargeFileTests

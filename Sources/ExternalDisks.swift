@@ -81,6 +81,12 @@ struct ExternalDiskMenuState {
         guard success, let timing else { return nil }
         return EjectionTiming.valid(now - timing.start)
     }
+    func toolTip(for disk: ExternalDisk) -> String {
+        if ejecting[disk.registryID] != nil {
+            return "Идёт безопасное извлечение. Не отключайте кабель, пока операция не завершится."
+        }
+        return "Безопасно извлечь накопитель «\(disk.name)»."
+    }
     func title(for disk: ExternalDisk, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> String {
         let suffix = rows.filter { $0.name == disk.name }.count > 1 ? " (\(disk.identifier))" : ""
         if let timing = timings[disk.registryID] {
