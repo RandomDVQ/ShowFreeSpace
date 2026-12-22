@@ -4,27 +4,36 @@ cd "$(dirname "$0")"
 APP="$PWD/Release/ShowFreeSpace.app"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-/usr/bin/codesign --verify --strict "$APP"
 check_archs() {
- local archs; archs="$(/usr/bin/lipo -archs "$1")"
- [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
+    local archs; archs="$(/usr/bin/lipo -archs "$1")"
+    [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
 }
-check_archs "$APP/Contents/MacOS/ShowFreeSpace"
-OUT="$PWD/Release/Packages-$VERSION"
-mkdir "$OUT"
 STAGE="$(/usr/bin/mktemp -d "$PWD/.build/distribution.XXXXXXXX")"
 mkdir "$STAGE/dmg"
-/usr/bin/ditto "$APP" "$STAGE/dmg/ShowFreeSpace.app"
+# Copy only the locally built, signature-sealed data; avoid copying Finder
+# and File Provider metadata into a portable distributable.
+CLEAN="$STAGE/dmg/ShowFreeSpace.app"
+/usr/bin/ditto --norsrc --noextattr "$APP" "$CLEAN"
+if /usr/bin/xattr -p com.apple.FinderInfo "$CLEAN" >/dev/null 2>&1; then
+    /usr/bin/xattr -d com.apple.FinderInfo "$CLEAN"
+fi
+/usr/bin/codesign --verify --strict "$CLEAN"
+check_archs "$CLEAN/Contents/MacOS/ShowFreeSpace"
 /bin/ln -s /Applications "$STAGE/dmg/Applications"
-# A compressed read-only image, standard drag-to-Applications install.
+OUT="$PWD/Release/Packages-$VERSION"
+mkdir "$OUT"
 DMG="$OUT/ShowFreeSpace-$VERSION-macOS-universal.dmg"
 ZIP="$OUT/ShowFreeSpace-$VERSION-macOS-universal.zip"
 /usr/bin/hdiutil create -quiet -volname "ShowFreeSpace $VERSION" -srcfolder "$STAGE/dmg" -format UDZO "$DMG"
 /usr/bin/hdiutil verify "$DMG"
-/usr/bin/ditto -c -k --keepParent "$APP" "$ZIP"
+/usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$CLEAN" "$ZIP"
 mkdir "$STAGE/zip-verify"
-/usr/bin/ditto -x -k "$ZIP" "$STAGE/zip-verify"
-/usr/bin/codesign --verify --strict "$STAGE/zip-verify/ShowFreeSpace.app"
-check_archs "$STAGE/zip-verify/ShowFreeSpace.app/Contents/MacOS/ShowFreeSpace"
+/usr/bin/ditto -x -k --norsrc --noextattr "$ZIP" "$STAGE/zip-verify"
+EXTRACTED="$STAGE/zip-verify/ShowFreeSpace.app"
+if /usr/bin/xattr -p com.apple.FinderInfo "$EXTRACTED" >/dev/null 2>&1; then
+    /usr/bin/xattr -d com.apple.FinderInfo "$EXTRACTED"
+fi
+/usr/bin/codesign --verify --strict "$EXTRACTED"
+check_archs "$EXTRACTED/Contents/MacOS/ShowFreeSpace"
 (cd "$OUT" && /usr/bin/shasum -a 256 "$(basename "$DMG")" "$(basename "$ZIP")" > SHA256SUMS.txt)
 printf '%s\n' "$OUT"
