@@ -8,7 +8,8 @@ check_archs() {
     local archs; archs="$(/usr/bin/lipo -archs "$1")"
     [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]]
 }
-STAGE="$(/usr/bin/mktemp -d "$PWD/.build/distribution.XXXXXXXX")"
+# Stage on the local macOS temporary volume, not in cloud-synced Documents.
+STAGE="$(/usr/bin/mktemp -d /private/tmp/ShowFreeSpace-distribution.XXXXXXXX)"
 mkdir "$STAGE/dmg"
 # Copy only the locally built, signature-sealed data; avoid copying Finder
 # and File Provider metadata into a portable distributable.
