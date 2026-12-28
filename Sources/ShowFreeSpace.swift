@@ -30,6 +30,13 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     private var largeFiles: LargeFilesWindow?
     private var restartingMonitor = false
     private let displaySleep = DisplaySleepController()
+    private var idleDisplayPolicy = IdleDisplayPolicy()
+    private var foregroundVideoGuard = ForegroundVideoGuard()
+    private var idleDisplayTimer: Timer?
+    private let idleDisplayItem = NSMenuItem(title: "Гасить экран через: Отключено", action: nil, keyEquivalent: "")
+    private var relievingMemory = false
+    private lazy var memoryReliefItem = action("Освободить память", #selector(relieveMemory),
+        tip: "Освободить файловый кэш в оперативной памяти. Не завершает приложения и не принуждает систему к свопу; может потребоваться подтверждение администратора.")
     private var externalState = ExternalDiskMenuState()
     // v1 could be polluted by repeated ejects of already-unmounted enclosures.
     private static let ejectAverageKey = "externalDiskEjectionAverageSecondsV2"
@@ -53,6 +60,7 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         }
         configureMenu()
         item.menu = menu
+        configureIdleDisplayTimer()
         UNUserNotificationCenter.current().delegate = self
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
                      NSWorkspace.didRenameVolumeNotification] {
@@ -102,12 +110,13 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     private func configureMenu() {
         menu.delegate = self
         menu.autoenablesItems = false
-        UserDefaults.standard.register(defaults: [Self.showUnitsKey: false])
+        UserDefaults.standard.register(defaults: [Self.showUnitsKey: false, IdleDisplayDelay.defaultsKey: 0])
         menu.addItem(refreshItem)
         menu.addItem(action("Крупные файлы…", #selector(showLargeFiles), tip: "Найти крупные локальные файлы и посмотреть, что занимает место на диске."))
         let displayOff = action("Выключить монитор (работа продолжается)", #selector(turnOffDisplay),
                                 tip: "Погасить экран, оставив Mac активным. Клавиша или движение мыши включает экран.")
         menu.addItem(displayOff)
+        menu.addItem(memoryReliefItem)
         menu.addItem(.separator())
         menu.addItem(purgeItem)
         updatePurgeMenu()
@@ -118,6 +127,8 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
         login.action = #selector(toggleLogin)
         login.target = self
         menu.addItem(login)
+        configureIdleDisplayMenu()
+        menu.addItem(idleDisplayItem)
         menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(action("Закрыть (\(UpdateChecker.currentVersion))", #selector(quit), key: "q", tip: "Закрыть программу (версия \(UpdateChecker.currentVersion))"))
@@ -132,10 +143,18 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
             rebuildExternalMenu()
         }
         let entries = menu.items.filter { !$0.isSeparatorItem }
+        var all = entries
         for entry in entries {
             print("\(entry.title)\t\(entry.toolTip ?? "")")
+            if let submenu = entry.submenu {
+                for child in submenu.items {
+                    print("  \(child.state == .on ? "✓ " : "")\(child.title)\t\(child.toolTip ?? "")")
+                    all.append(child)
+                }
+            }
         }
-        return entries.count >= 9 && entries.allSatisfy { !($0.toolTip ?? "").isEmpty }
+        return entries.count >= 11 && idleDisplayItem.submenu?.items.count == IdleDisplayDelay.allCases.count
+            && all.allSatisfy { !($0.toolTip ?? "").isEmpty }
     }
 
     private func audit(_ message: String) {
@@ -182,6 +201,93 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
                 alert.messageText = "Не удалось перезапустить Мониторинг системы"
                 NSApp.activate(ignoringOtherApps: true)
                 alert.runModal()
+            }
+        }
+    }
+
+    private func configureIdleDisplayMenu() {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for delay in IdleDisplayDelay.allCases {
+            let child = action(delay.title, #selector(selectIdleDisplayDelay(_:)),
+                tip: delay == .disabled ? "Не выключать экран автоматически через ShowFreeSpace."
+                    : "Выключать экран через \(delay.title) бездействия, оставляя Mac активным.")
+            child.tag = delay.rawValue
+            submenu.addItem(child)
+        }
+        idleDisplayItem.submenu = submenu
+        idleDisplayItem.toolTip = "Автоматически гасить только экран после выбранного времени бездействия. Подтверждённое видео на переднем плане учитывается; фоновое воспроизведение не мешает таймеру. Mac продолжит работу."
+        updateIdleDisplayMenu()
+    }
+
+    private func updateIdleDisplayMenu() {
+        let delay = IdleDisplayDelay.saved()
+        idleDisplayItem.title = "Гасить экран через: \(delay.title)"
+        for child in idleDisplayItem.submenu?.items ?? [] {
+            child.state = child.tag == delay.rawValue ? .on : .off
+        }
+    }
+
+    @objc private func selectIdleDisplayDelay(_ sender: NSMenuItem) {
+        guard let delay = IdleDisplayDelay(rawValue: sender.tag) else { return }
+        UserDefaults.standard.set(delay.rawValue, forKey: IdleDisplayDelay.defaultsKey)
+        updateIdleDisplayMenu()
+        configureIdleDisplayTimer()
+    }
+
+    private func configureIdleDisplayTimer() {
+        idleDisplayTimer?.invalidate()
+        idleDisplayTimer = nil
+        idleDisplayPolicy.reset()
+        foregroundVideoGuard.reset()
+        guard IdleDisplayDelay.saved() != .disabled else { return }
+        _ = foregroundVideoGuard.update(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            requests: VideoPlaybackSystem.videoRequests(), idle: IdleDisplaySystem.idleSeconds(),
+            uptime: ProcessInfo.processInfo.systemUptime)
+        let timer = Timer(timeInterval: 3, target: self, selector: #selector(checkIdleDisplay),
+                          userInfo: nil, repeats: true)
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        idleDisplayTimer = timer
+    }
+
+    @objc private func checkIdleDisplay() {
+        let idle = IdleDisplaySystem.idleSeconds()
+        let visibleVideo = foregroundVideoGuard.update(
+            front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            requests: VideoPlaybackSystem.videoRequests(), idle: idle,
+            uptime: ProcessInfo.processInfo.systemUptime)
+        guard idleDisplayPolicy.shouldSleep(delay: .saved(), idle: idle,
+                  allDisplaysAsleep: IdleDisplaySystem.allDisplaysAsleep(),
+                  sessionActive: displaySleep.isActive, visibleVideoPlaying: visibleVideo) else { return }
+        do {
+            try displaySleep.activate { [weak self] error in
+                self?.audit("automatic display-sleep error=\(error.localizedDescription)")
+            }
+        } catch { audit("automatic display-sleep error=\(error.localizedDescription)") }
+    }
+
+    @objc private func relieveMemory() {
+        guard !relievingMemory else { return }
+        relievingMemory = true
+        memoryReliefItem.title = "Освобождение памяти…"
+        memoryReliefItem.isEnabled = false
+        Task { @MainActor in
+            defer {
+                relievingMemory = false
+                memoryReliefItem.title = "Освободить память"
+                memoryReliefItem.isEnabled = true
+                refresh()
+            }
+            do {
+                let outcome = try await Task.detached(priority: .utility) { try MemoryRelief.run() }.value
+                if outcome == .completed {
+                    audit("memory-relief completed")
+                    memoryReliefItem.toolTip = "Файловый кэш освобождён. Не завершает приложения, объём освобождённой памяти определяет macOS."
+                }
+            } catch {
+                audit("memory-relief error=\(error.localizedDescription)")
+                showUpdateMessage("Не удалось освободить память", detail: error.localizedDescription)
             }
         }
     }
@@ -246,6 +352,7 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
     func menuWillOpen(_ menu: NSMenu) {
         updatePurgeMenu()
         updateLoginMenu()
+        updateIdleDisplayMenu()
         tickEjectionCountdown()
         scanExternalDisks()
     }
@@ -483,6 +590,7 @@ final class ShowFreeSpace: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUs
 
     func applicationWillTerminate(_ notification: Notification) {
         displaySleep.stop()
+        idleDisplayTimer?.invalidate()
         timer?.invalidate()
         ejectionTimer?.invalidate()
         pressureSource?.cancel()

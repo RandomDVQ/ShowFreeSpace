@@ -6,7 +6,7 @@ export TMPDIR="$PWD/.build/tmp"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/module-cache"
 /usr/bin/xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" Sources/DiskSpace.swift Sources/MemorySpace.swift Tests/DiskSpaceTests.swift -o .build/RunTests
 REFERENCE="$(.build/RunTests)"
-BIN="$PWD/Release/ShowFreeSpace.app/Contents/MacOS/ShowFreeSpace"
+BIN="${SHOWFREESPACE_TEST_BIN:-$PWD/Release/ShowFreeSpace.app/Contents/MacOS/ShowFreeSpace}"
 BYTES="$("$BIN" --print-free)"
 [[ "$REFERENCE" =~ ^[0-9]+$ && "$BYTES" =~ ^[0-9]+$ ]]
 DELTA=$(( BYTES - REFERENCE ))
@@ -33,3 +33,6 @@ printf 'OK: округление и формат ГБ; приложение — 
 
 /usr/bin/xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" Sources/UpdateChecker.swift Tests/UpdateCheckerTests.swift -o .build/RunUpdateTests
 .build/RunUpdateTests
+
+/usr/bin/xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" Sources/MemoryRelief.swift Tests/MemoryReliefTests.swift -o .build/RunMemoryReliefTests
+.build/RunMemoryReliefTests
